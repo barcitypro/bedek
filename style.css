@@ -236,3 +236,50 @@ a.btn { text-decoration: none; color: inherit; display: inline-block; }
 .approve .btn.primary { padding: 12px 16px; font-size: 16px; }
 .approve label.check { align-items: flex-start; }
 .approve label.check input { flex: none; margin-top: 3px; }
+
+/* ---------- call form: section shortcuts, folding repairs, actions always in reach ---------- */
+#dlg { width: min(760px, calc(100vw - 24px)); }
+#dlg .dhead { flex-wrap: wrap; row-gap: 10px; }
+.steps { flex: 1 0 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.steps button { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 13px; font-size: 13px; font-weight: 500; color: var(--ink-soft); cursor: pointer; }
+.steps button:hover { border-color: var(--gold); color: var(--gold-deep); background: var(--gold-wash); }
+#dlg .sec { font-size: 16px; letter-spacing: 0; color: var(--ink); padding-top: 16px; margin-top: 4px; scroll-margin-top: 124px; display: flex; align-items: center; gap: 8px; }
+#dlg .sec::before { content: ""; width: 4px; height: 18px; border-radius: 2px; background: var(--gold); flex: none; }
+#dlg .sec.first { padding-top: 2px; margin-top: 0; }
+#dlg form { padding-bottom: 0; }
+.foot { position: sticky; bottom: 0; z-index: 2; background: var(--surface); margin: 0 -22px; padding: 12px 22px 14px; border-top: 1px solid var(--line);
+  box-shadow: 0 -10px 18px -14px rgba(37, 38, 43, .35); flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+.footrow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.foot .err { font-weight: 500; }
+.foot .btn.primary { min-width: 110px; }
+
+.item { padding: 0; gap: 0; overflow: hidden; }
+.item .ihead { gap: 0; }
+.itoggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: none; border: 0; cursor: pointer; text-align: start; }
+.itoggle:hover { background: var(--gold-wash); }
+.itoggle::before { content: ""; flex: none; width: 8px; height: 8px; border-inline-end: 2px solid var(--gold-deep); border-bottom: 2px solid var(--gold-deep); transform: rotate(45deg); margin-top: -4px; transition: transform .15s; }
+.item.closed .itoggle::before { transform: rotate(135deg); margin-top: 0; }
+.itoggle strong { flex: none; margin: 0; }
+.isum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.itoggle .pill { flex: none; }
+.ibody { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 14px; }
+.iremove { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .itoggle::before { transition: none; } }
+@media (max-width: 520px) { .itoggle { flex-wrap: wrap; row-gap: 4px; } .isum { flex-basis: 100%; order: 3; white-space: normal; } .itoggle strong { margin-inline-end: auto; } }
+
+/* on a phone the call form takes the whole screen */
+@media (max-width: 600px) {
+  #dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  #dlg form { padding-inline: 14px; min-height: 100%; }
+  #dlg .dhead, .foot { margin-inline: -14px; padding-inline: 14px; }
+  .foot { margin-top: auto; }
+  .foot .actions { flex: 1; flex-wrap: nowrap; } .foot .btn.primary { flex: 1; } .foot .btn { padding-inline: 12px; white-space: nowrap; }
+  .thumb, .addphoto { width: 72px; height: 72px; }
+}
+
+/* ---------- list touches ---------- */
+.count.wait { margin-inline-start: 10px; border-style: dashed; }
+.toast { position: fixed; inset-block-end: 22px; inset-inline: 0; margin-inline: auto; width: max-content; max-width: calc(100vw - 32px); z-index: 50;
+  background: var(--ink); color: #fff; border-radius: 999px; padding: 10px 22px; font-weight: 500; box-shadow: var(--shadow); border-bottom: 2px solid var(--gold); }
+.delrow { display: flex; justify-content: flex-end; }
+.delrow:not(:has(button:not([hidden]))) { display: none; }

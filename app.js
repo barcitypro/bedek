@@ -168,24 +168,33 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     if (q && [r.project, r.apartment, r.buyer, r.issue, r.fix_desc, r.fixer, r.notes].concat(itemsOf(r).map(function (it) { return [it.title, it.fix_desc, it.fixer].join(" "); })).join(" ").toLowerCase().indexOf(q) === -1) return false;
     return true;
   }
-  function visible() { return rows.filter(function (r) { return baseMatch(r) && (statusFilter === "all" || r.status === statusFilter); }); }
+  // A call waits for the customer when a repair was done and documented but nobody has signed for it yet.
+  function waiting(r) {
+    return r.status !== "not_ours" && !r.signature_path && itemsOf(r).some(function (it) { return it.fix_desc && it.fix_date && !it.signature_path; });
+  }
+  function statusMatch(r) { return statusFilter === "all" || (statusFilter === "waiting" ? waiting(r) : r.status === statusFilter); }
+  function visible() { return rows.filter(function (r) { return baseMatch(r) && statusMatch(r); }); }
+  var toastTimer = null;
+  function toast(text) { var t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2600); }
   function render() {
     refreshFilters();
-    var base = rows.filter(baseMatch), c = { all: base.length, open: 0, progress: 0, done: 0, not_ours: 0 };
-    base.forEach(function (r) { if (c[r.status] !== undefined) c[r.status]++; });
+    var base = rows.filter(baseMatch), c = { all: base.length, open: 0, progress: 0, done: 0, not_ours: 0, waiting: 0 };
+    base.forEach(function (r) { if (c[r.status] !== undefined) c[r.status]++; if (waiting(r)) c.waiting++; });
     var box = $("counts"); box.textContent = "";
-    [["all", "הכול"], ["open", STATUS.open], ["progress", STATUS.progress], ["done", STATUS.done], ["not_ours", STATUS.not_ours]].forEach(function (p) {
-      box.appendChild(h("button", { class: "count", type: "button", "aria-pressed": String(statusFilter === p[0]), onclick: function () { statusFilter = p[0]; render(); } },
+    [["all", "הכול"], ["open", STATUS.open], ["progress", STATUS.progress], ["done", STATUS.done], ["not_ours", STATUS.not_ours], ["waiting", "ממתין לחתימת לקוח"]].forEach(function (p) {
+      box.appendChild(h("button", { class: "count" + (p[0] === "waiting" ? " wait" : ""), type: "button", "aria-pressed": String(statusFilter === p[0]), onclick: function () { statusFilter = p[0]; render(); } },
         h("span", { text: p[1] }), h("b", { text: String(c[p[0]]) })));
     });
     var shown = visible(), list = $("list"); list.textContent = "";
+    $("clearBtn").disabled = !($("q").value.trim() || $("fProject").value || $("fBuyer").value || statusFilter !== "all");
     $("shown").textContent = rows.length ? "מוצגות " + shown.length + " מתוך " + rows.length + " קריאות" : "";
     if (!rows.length) return list.appendChild(h("div", { class: "empty" }, h("strong", { text: "עדיין אין קריאות ביומן" }), document.createTextNode("לחצו על \"קריאה חדשה\" כדי לפתוח את הקריאה הראשונה.")));
     if (!shown.length) return list.appendChild(h("div", { class: "empty" }, h("strong", { text: "אין קריאות שמתאימות לסינון" }), document.createTextNode("שנו את הסינון או לחצו על \"ניקוי סינון\".")));
     shown.forEach(function (r) {
       var n = r.photos_before.length + r.photos_after.length + itemsOf(r).reduce(function (a, it) { return a + (it.photos_before || []).length + (it.photos_after || []).length; }, 0), meta = [];
       var its = itemsOf(r), nSigned = its.filter(function (it) { return it.signature_path; }).length;
-      if (its.length) meta.push(its.length + " תיקונים" + (nSigned ? " (" + nSigned + " חתומים)" : ""));
+      if (its.length) meta.push((its.length === 1 ? "תיקון אחד" : its.length + " תיקונים") + (nSigned ? ", " + (nSigned === its.length ? (nSigned === 1 ? "נחתם" : "כולם נחתמו") : cnt(nSigned, "נחתם", "נחתמו")) : ""));
+      if (waiting(r)) meta.push("ממתין לחתימת לקוח");
       if (r.fix_date) meta.push("תוקן ב-" + fmtDate(r.fix_date));
       if (r.signature_path) meta.push(r.signed_remote ? "חתימה כללית (מרחוק)" : "חתימה כללית");
       else if (r.approved) meta.push("הרוכש אישר");
@@ -202,6 +211,25 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
   $("fProject").addEventListener("change", function () { $("fBuyer").value = ""; render(); });
   $("fBuyer").addEventListener("change", render);
   $("clearBtn").addEventListener("click", function () { $("q").value = ""; $("fProject").value = ""; $("fBuyer").value = ""; statusFilter = "all"; render(); });
+
+  // ---------- unsaved changes in the call form ----------
+  function touch() { if (!editing) return; editing.dirty = true; disarmClose(); }
+  function disarmClose() { var b = $("cancelBtn"); if (b.dataset.armed) { b.dataset.armed = ""; b.textContent = "סגירה"; } }
+  function tryClose() {
+    var b = $("cancelBtn");
+    if (editing && editing.dirty && !b.dataset.armed) {
+      b.dataset.armed = "1"; b.textContent = "לסגור בלי לשמור";
+      return msg("err", "יש שינויים שלא נשמרו. לחצו \"שמירה\", או \"לסגור בלי לשמור\" כדי לוותר עליהם.");
+    }
+    $("dlg").close();
+  }
+  $("frm").addEventListener("input", touch);
+  $("frm").addEventListener("change", touch);
+  $("frm").addEventListener("pointerdown", function (e) { if (e.target && e.target.tagName === "CANVAS") touch(); });
+  $("dlg").addEventListener("cancel", function (e) { e.preventDefault(); tryClose(); });   // the Esc key
+  Array.prototype.forEach.call(document.querySelectorAll("#dlg .steps button"), function (b) {
+    b.addEventListener("click", function () { $(b.dataset.go).scrollIntoView({ block: "start", behavior: "smooth" }); });
+  });
 
   // ---------- photos ----------
   function signed(paths) {
@@ -221,7 +249,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
         var t = h("div", { class: "thumb" });
         if (urls[path]) t.appendChild(h("a", { href: urls[path], target: "_blank", rel: "noopener" }, h("img", { src: urls[path], alt: "תמונה", loading: "lazy" })));
         t.appendChild(h("button", { type: "button", "aria-label": "הסרת התמונה מהקריאה", text: "×",
-          onclick: function () { editing[kind] = editing[kind].filter(function (x) { return x !== path; }); renderPhotos(kind); } }));
+          onclick: function () { editing[kind] = editing[kind].filter(function (x) { return x !== path; }); touch(); renderPhotos(kind); } }));
         thumbs.appendChild(t);
       });
       var input = h("input", { type: "file", accept: "image/*", multiple: "", id: "file_" + kind });
@@ -282,7 +310,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
   }
   var mainPad = makePad($("sigPad"));
   $("sigClear").addEventListener("click", mainPad.reset);
-  $("sigRemove").addEventListener("click", function () { editing.signature = null; renderSig(); });
+  $("sigRemove").addEventListener("click", function () { editing.signature = null; touch(); renderSig(); });
   function renderSig() {
     var has = !!editing.signature;
     $("sigDone").hidden = !has; $("sigNew").hidden = has;
@@ -382,7 +410,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
           var t = h("div", { class: "thumb" });
           if (urls[path]) t.appendChild(h("a", { href: urls[path], target: "_blank", rel: "noopener" }, h("img", { src: urls[path], alt: "תמונה", loading: "lazy" })));
           if (!locked) t.appendChild(h("button", { type: "button", "aria-label": "הסרת התמונה מהתיקון", text: "×",
-            onclick: function () { var k = list.indexOf(path); if (k !== -1) list.splice(k, 1); draw(); } }));
+            onclick: function () { var k = list.indexOf(path); if (k !== -1) list.splice(k, 1); touch(); draw(); } }));
           thumbs.appendChild(t);
         });
         if (!locked) {
@@ -416,10 +444,30 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
   // ---------- repairs inside a call (each with its own customer signature) ----------
   function itemsOf(r) { return r && Array.isArray(r.items) ? r.items : []; }
   function sigText(name, at, remote) { return "נחתם על ידי " + (name || "לא צוין") + (at ? " בתאריך " + fmtDT(at) : "") + (remote ? " · נחתם מרחוק דרך קישור אישי" : ""); }
-  function renumberItems() { editing.itemUi.forEach(function (ui, i) { ui.num.textContent = "תיקון " + (i + 1); }); $("itemsEmpty").hidden = editing.itemUi.length > 0; }
+  function cnt(n, one, many) { return n === 1 ? "אחד " + one : n + " " + many; }
+  function itemState(ui) {
+    if (ui.item.signature_path) return ["done", "נחתם"];
+    if (ui.pad && ui.pad.isDirty()) return ["progress", "נחתם, ממתין לשמירה"];
+    if (ui.desc.value.trim() && ui.date.value) return ["progress", "תוקן, ממתין לחתימה"];
+    return ["open", "טרם תוקן"];
+  }
+  function renumberItems() {
+    var n = { done: 0, progress: 0, open: 0 };
+    editing.itemUi.forEach(function (ui, i) {
+      var st = itemState(ui);
+      n[st[0]]++;
+      ui.num.textContent = "תיקון " + (i + 1);
+      ui.sum.textContent = ui.title.value.trim() || ui.desc.value.trim() || "ללא תיאור";
+      ui.state.className = "pill " + st[0]; ui.state.textContent = st[1];
+    });
+    var total = editing.itemUi.length;
+    $("itemsEmpty").hidden = total > 0;
+    $("stepItems").textContent = "תיקונים" + (total ? " (" + total + ")" : "");
+    $("itemsSum").textContent = total < 2 ? "" : total + " תיקונים: " + [n.done ? cnt(n.done, "נחתם", "נחתמו") : "", n.progress ? cnt(n.progress, "ממתין לחתימה", "ממתינים לחתימה") : "", n.open ? cnt(n.open, "טרם תוקן", "טרם תוקנו") : ""].filter(Boolean).join(", ") + ". לחיצה על תיקון פותחת וסוגרת אותו.";
+  }
   function addItemCard(it) {
     var isSigned = !!it.signature_path, locked = isSigned && me.role !== "admin";   // a signed repair is frozen for everyone but an admin
-    var ui = { item: it, pad: null, name: null, num: h("strong") };
+    var ui = { item: it, pad: null, name: null, num: h("strong"), sum: h("span", { class: "isum" }), state: h("span", { class: "pill open" }) };
     it.photos_before = Array.isArray(it.photos_before) ? it.photos_before : [];
     it.photos_after = Array.isArray(it.photos_after) ? it.photos_after : [];
     var tag = "repair-" + String(it.id).slice(0, 8);
@@ -427,11 +475,16 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     ui.desc = h("textarea"); ui.desc.value = it.fix_desc || "";
     ui.date = h("input", { type: "date" }); ui.date.value = it.fix_date || "";
     ui.fixer = h("input", { type: "text", autocomplete: "off" }); ui.fixer.value = it.fixer || "";
-    [ui.title, ui.desc, ui.date, ui.fixer].forEach(function (el) { el.disabled = locked; });
-    var head = h("div", { class: "ihead" }, ui.num, isSigned ? h("span", { class: "pill done", text: "נחתם" }) : null);
-    if (!locked) head.appendChild(h("button", { class: "btn small danger", type: "button", text: "הסרת התיקון", onclick: function () {
-      editing.itemUi = editing.itemUi.filter(function (x) { return x !== ui; }); ui.node.remove(); renumberItems();
-    } }));
+    [ui.title, ui.desc, ui.date, ui.fixer].forEach(function (el) { el.disabled = locked; el.addEventListener("input", renumberItems); });
+    var toggle = h("button", { class: "itoggle", type: "button", "aria-expanded": "true", onclick: function () { ui.setOpen(ui.body.hidden); } }, ui.num, ui.sum, ui.state);
+    var head = h("div", { class: "ihead" }, toggle);
+    var remove = locked ? null : h("button", { class: "btn small danger", type: "button", text: "הסרת התיקון", onclick: function () {
+      editing.itemUi = editing.itemUi.filter(function (x) { return x !== ui; }); ui.node.remove(); touch(); renumberItems();
+    } });
+    ui.setOpen = function (open) {
+      ui.body.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); ui.node.classList.toggle("closed", !open);
+      if (open && ui.pad && !ui.pad.isDirty()) ui.pad.reset();   // a pad can only measure itself while it is visible
+    };
     var sigBox = h("div", { class: "sig" }, h("div", { class: "title", text: "חתימת הלקוח על תיקון זה" }));
     function drawSigArea() {
       while (sigBox.childNodes.length > 1) sigBox.removeChild(sigBox.lastChild);
@@ -440,26 +493,29 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
         var img = h("img", { class: "isigimg", alt: "חתימת הלקוח" }), path = it.signature_path;
         sigBox.appendChild(img); sigBox.appendChild(h("div", { class: "stamp", text: sigText(it.signed_name, it.signed_at, it.signed_remote) }));
         if (me.role === "admin") sigBox.appendChild(h("button", { class: "btn small danger", type: "button", text: "הסרת החתימה", onclick: function () {
-          it.signature_path = null; it.signed_name = ""; it.signed_at = null; it.signed_remote = false; drawSigArea();
+          it.signature_path = null; it.signed_name = ""; it.signed_at = null; it.signed_remote = false; touch(); drawSigArea(); renumberItems();
         } }));
         signed([path]).then(function () { if (urls[path]) img.src = urls[path]; });
       } else {
         ui.name = h("input", { type: "text", autocomplete: "off", placeholder: "שם החותם (אם ריק, יירשם שם הרוכש)", "aria-label": "שם החותם" });
         var cv = h("canvas", { class: "sigpad small", "aria-label": "משטח חתימה לתיקון" }), clear = h("button", { class: "btn small", type: "button", text: "ניקוי החתימה" });
         sigBox.appendChild(ui.name); sigBox.appendChild(cv); sigBox.appendChild(clear);
-        ui.pad = makePad(cv); clear.addEventListener("click", ui.pad.reset);
+        ui.pad = makePad(cv); clear.addEventListener("click", function () { ui.pad.reset(); renumberItems(); });
+        ["pointerup", "pointercancel"].forEach(function (n) { cv.addEventListener(n, renumberItems); });
         if (cv.isConnected) ui.pad.reset();
       }
     }
-    ui.node = h("div", { class: "item" }, head,
+    ui.body = h("div", { class: "ibody" },
+      locked ? h("div", { class: "stamp", text: "התיקון נחתם על ידי הלקוח ולכן נעול לעריכה. רק מנהל יכול לשנות אותו." }) : null,
       h("div", { class: "grid" },
         h("label", { class: "f full", text: "הליקוי" }, ui.title),
         h("label", { class: "f full", text: "מה תוקן" }, ui.desc),
         h("label", { class: "f", text: "תאריך התיקון" }, ui.date),
-        h("label", { class: "f", text: "מי תיקן" }, ui.fixer)),
+        h("label", { class: "f", text: "מי תיקן (לא מוצג ללקוח)" }, ui.fixer)),
       photoStrip(it.photos_before, "תמונות לפני התיקון", locked, tag + "-before"),
       photoStrip(it.photos_after, "תמונות אחרי התיקון", locked, tag + "-after"),
-      sigBox);
+      sigBox, remove ? h("div", { class: "iremove" }, remove) : null);
+    ui.node = h("div", { class: "item" }, head, ui.body);
     $("itemsBox").appendChild(ui.node);
     editing.itemUi.push(ui);
     drawSigArea();
@@ -470,10 +526,16 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     var box = $("itemsBox"); box.textContent = ""; editing.itemUi = [];
     box.appendChild(h("div", { class: "stamp", id: "itemsEmpty", text: "עדיין לא נוספו תיקונים לקריאה. לחצו על \"הוספת תיקון\"." }));
     editing.items.forEach(addItemCard);
+    if (editing.itemUi.length > 1) editing.itemUi.forEach(function (ui) { ui.setOpen(false); });   // several repairs: show the overview first
     renumberItems();
   }
+  function itemError(i, text) {   // open the repair the message is about, so the user sees where to fix it
+    var ui = editing.itemUi[i];
+    ui.setOpen(true); ui.node.scrollIntoView({ block: "start", behavior: "smooth" });
+    return msg("err", text);
+  }
   function blankItem() { return { id: crypto.randomUUID(), title: "", fix_desc: "", fix_date: null, fixer: "", photos_before: [], photos_after: [], signature_path: null, signed_name: "", signed_at: null }; }
-  $("addItemBtn").addEventListener("click", function () { var ui = addItemCard(blankItem()); ui.title.focus(); });
+  $("addItemBtn").addEventListener("click", function () { var ui = addItemCard(blankItem()); touch(); ui.title.focus(); });
 
   // ---------- change history: who changed what, and when ----------
   var FIELDS = { opened_on: "תאריך פתיחה", status: "סטטוס", project: "פרויקט", apartment: "בניין ודירה", buyer: "רוכש", issue: "תיאור הקריאה",
@@ -571,7 +633,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     }
     var st = STATUS[r.status] ? r.status : "open";
     block(h("div", { class: "rhead" },
-      h("img", { src: "logo.png?v=15", alt: "" }),
+      h("img", { src: "logo.png?v=16", alt: "" }),
       h("div", { class: "rtitle" }, h("div", { class: "rname", text: "מחלקת בדק סיטי פרוייקטים" }), h("div", { class: "rdoc", text: "דוח קריאת שירות" }),
         h("div", { class: "rmeta", text: "הופק בתאריך " + fmtDT(new Date().toISOString()) + (me ? " על ידי " + (me.full_name || me.email) : "") })),
       h("span", { class: "pill " + st, text: STATUS[st] })));
@@ -707,6 +769,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     $("delBtn").hidden = !(r && me.role === "admin");
     $("pdfBtn").hidden = !r;
     $("delBtn").textContent = "מחיקת הקריאה"; $("delBtn").dataset.armed = "";
+    disarmClose();
     msg("err", "");
     var stamp = "";
     if (r) {
@@ -721,10 +784,12 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     $("dlg").showModal();
     renderSig();   // after the dialog is visible, so the signature pads can measure themselves
     renderItems();
+    $("dlg").scrollTop = 0;
+    editing.dirty = false;
   }
   $("newBtn").addEventListener("click", function () { openForm(null); });
   $("f_status").addEventListener("change", function () { $("reasonWrap").hidden = $("f_status").value !== "not_ours"; });
-  $("cancelBtn").addEventListener("click", function () { $("dlg").close(); });
+  $("cancelBtn").addEventListener("click", tryClose);
 
   $("frm").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -735,9 +800,10 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       not_ours_reason: $("f_status").value === "not_ours" ? $("f_reason").value.trim() : "", approved: $("f_approved").checked,
       photos_before: editing.before.slice(), photos_after: editing.after.slice()
     };
-    if (!b.opened_on) return msg("err", "חסר תאריך פתיחת הקריאה.");
-    if (!b.apartment) return msg("err", "חסר בניין ודירה.");
-    if (!b.issue) return msg("err", "חסר תיאור הקריאה.");
+    function need(id, text) { $(id).focus(); $(id).scrollIntoView({ block: "center", behavior: "smooth" }); return msg("err", text); }
+    if (!b.opened_on) return need("f_date", "חסר תאריך פתיחת הקריאה.");
+    if (!b.apartment) return need("f_apartment", "חסר בניין ודירה.");
+    if (!b.issue) return need("f_issue", "חסר תיאור הקריאה.");
 
     // Collect the repairs. A card left completely empty is ignored.
     var items = [], sigJobs = [], i, ui, it, o, wantsSig, nm;
@@ -748,11 +814,11 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
             photos_before: it.photos_before.slice(), photos_after: it.photos_after.slice() };
       wantsSig = !it.signature_path && ui.pad && ui.pad.isDirty();
       if (!o.title && !o.fix_desc && !o.fix_date && !o.fixer && !wantsSig && !o.signature_path && !o.photos_before.length && !o.photos_after.length) continue;
-      if (!o.title && !o.fix_desc) return msg("err", "בתיקון " + (i + 1) + " חסר תיאור: מה הליקוי או מה תוקן.");
-      if (o.fix_date && o.fix_date < b.opened_on) return msg("err", "בתיקון " + (i + 1) + " תאריך התיקון מוקדם מתאריך פתיחת הקריאה.");
+      if (!o.title && !o.fix_desc) return itemError(i, "בתיקון " + (i + 1) + " חסר תיאור: מה הליקוי או מה תוקן.");
+      if (o.fix_date && o.fix_date < b.opened_on) return itemError(i, "בתיקון " + (i + 1) + " תאריך התיקון מוקדם מתאריך פתיחת הקריאה.");
       if (wantsSig) {
         nm = ui.name.value.trim() || b.buyer;
-        if (!nm) return msg("err", "בתיקון " + (i + 1) + " יש חתימה אבל חסר שם החותם.");
+        if (!nm) return itemError(i, "בתיקון " + (i + 1) + " יש חתימה אבל חסר שם החותם.");
         sigJobs.push({ o: o, pad: ui.pad, name: nm });
       }
       items.push(o);
@@ -781,7 +847,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       return sb.from("repairs").update(b).eq("id", editing.id);
     }).then(function (r) {
       if (r.error) throw r.error;
-      $("dlg").close(); load();
+      editing.dirty = false; $("dlg").close(); toast("הקריאה נשמרה"); load();
     }).catch(function (e) {
       msg("err", e && e.code === "42501" ? "אין לך הרשאה לבצע את השינוי הזה. תיקון חתום יכול לשנות רק מנהל." : "השמירה נכשלה. בדקו את החיבור ונסו שוב.");
     }).then(function () { $("saveBtn").disabled = false; });
@@ -794,7 +860,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     sb.from("repairs").delete().eq("id", editing.id).then(function (r) {
       b.disabled = false;
       if (r.error) return msg("err", "המחיקה נכשלה. נסו שוב.");
-      $("dlg").close(); load();
+      $("dlg").close(); toast("הקריאה נמחקה"); load();
     });
   });
 

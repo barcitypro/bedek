@@ -174,6 +174,12 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
   }
   function statusMatch(r) { return statusFilter === "all" || (statusFilter === "waiting" ? waiting(r) : r.status === statusFilter); }
   function visible() { return rows.filter(function (r) { return baseMatch(r) && statusMatch(r); }); }
+  function dots(its) {   // one dot per repair: signed, done and waiting for a signature, or not done yet
+    if (!its.length) return null;
+    var d = h("span", { class: "dots" });
+    its.slice(0, 12).forEach(function (it) { d.appendChild(h("i", { class: it.signature_path ? "done" : it.fix_desc && it.fix_date ? "progress" : "open" })); });
+    return d;
+  }
   var toastTimer = null;
   function toast(text) { var t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2600); }
   function render() {
@@ -182,7 +188,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     base.forEach(function (r) { if (c[r.status] !== undefined) c[r.status]++; if (waiting(r)) c.waiting++; });
     var box = $("counts"); box.textContent = "";
     [["all", "הכול"], ["open", STATUS.open], ["progress", STATUS.progress], ["done", STATUS.done], ["not_ours", STATUS.not_ours], ["waiting", "ממתין לחתימת לקוח"]].forEach(function (p) {
-      box.appendChild(h("button", { class: "count" + (p[0] === "waiting" ? " wait" : ""), type: "button", "aria-pressed": String(statusFilter === p[0]), onclick: function () { statusFilter = p[0]; render(); } },
+      box.appendChild(h("button", { class: "count k-" + p[0], type: "button", "aria-pressed": String(statusFilter === p[0]), onclick: function () { statusFilter = p[0]; render(); } },
         h("span", { text: p[1] }), h("b", { text: String(c[p[0]]) })));
     });
     var shown = visible(), list = $("list"); list.textContent = "";
@@ -190,6 +196,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     $("shown").textContent = rows.length ? "מוצגות " + shown.length + " מתוך " + rows.length + " קריאות" : "";
     if (!rows.length) return list.appendChild(h("div", { class: "empty" }, h("strong", { text: "עדיין אין קריאות ביומן" }), document.createTextNode("לחצו על \"קריאה חדשה\" כדי לפתוח את הקריאה הראשונה.")));
     if (!shown.length) return list.appendChild(h("div", { class: "empty" }, h("strong", { text: "אין קריאות שמתאימות לסינון" }), document.createTextNode("שנו את הסינון או לחצו על \"ניקוי סינון\".")));
+    list.appendChild(h("div", { class: "lhead-row", "aria-hidden": "true" }, h("span", { text: "נפתחה" }), h("span", { text: "דירה ורוכש" }), h("span", { text: "תיאור הקריאה" }), h("span", { text: "תיקונים" }), h("span", { text: "סטטוס" })));
     shown.forEach(function (r) {
       var n = r.photos_before.length + r.photos_after.length + itemsOf(r).reduce(function (a, it) { return a + (it.photos_before || []).length + (it.photos_after || []).length; }, 0), meta = [];
       var its = itemsOf(r), nSigned = its.filter(function (it) { return it.signature_path; }).length;
@@ -201,9 +208,9 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       if (n) meta.push(n + " תמונות");
       var where = h("span", { class: "where", text: r.apartment });
       if (r.project || r.buyer) where.appendChild(h("small", { text: [r.project, r.buyer].filter(Boolean).join(" · ") }));
-      list.appendChild(h("button", { class: "row", type: "button", onclick: function () { openForm(r); } },
+      list.appendChild(h("button", { class: "row s-" + (STATUS[r.status] ? r.status : "open"), type: "button", onclick: function () { openForm(r); } },
         h("span", { class: "date", text: fmtDate(r.opened_on) }), where, h("span", { class: "issue", text: r.issue }),
-        h("span", { class: "meta", text: meta.join(" · ") }),
+        h("span", { class: "meta" }, dots(its), h("span", { text: meta.join(" · ") })),
         h("span", { class: "pill " + (STATUS[r.status] ? r.status : "open"), text: STATUS[r.status] || STATUS.open })));
     });
   }
@@ -633,7 +640,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     }
     var st = STATUS[r.status] ? r.status : "open";
     block(h("div", { class: "rhead" },
-      h("img", { src: "logo.png?v=16", alt: "" }),
+      h("img", { src: "logo.png?v=17", alt: "" }),
       h("div", { class: "rtitle" }, h("div", { class: "rname", text: "מחלקת בדק סיטי פרוייקטים" }), h("div", { class: "rdoc", text: "דוח קריאת שירות" }),
         h("div", { class: "rmeta", text: "הופק בתאריך " + fmtDT(new Date().toISOString()) + (me ? " על ידי " + (me.full_name || me.email) : "") })),
       h("span", { class: "pill " + st, text: STATUS[st] })));

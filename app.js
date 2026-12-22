@@ -504,9 +504,9 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
         } }));
         signed([path]).then(function () { if (urls[path]) img.src = urls[path]; });
       } else {
-        ui.name = h("input", { type: "text", autocomplete: "off", placeholder: "שם החותם (אם ריק, יירשם שם הרוכש)", "aria-label": "שם החותם" });
+        ui.name = h("input", { type: "text", autocomplete: "off", maxlength: "60", placeholder: "שם פרטי ומשפחה בלבד" });
         var cv = h("canvas", { class: "sigpad small", "aria-label": "משטח חתימה לתיקון" }), clear = h("button", { class: "btn small", type: "button", text: "ניקוי החתימה" });
-        sigBox.appendChild(ui.name); sigBox.appendChild(cv); sigBox.appendChild(clear);
+        sigBox.appendChild(h("label", { class: "f", text: "שם מלא של מי שחותם (אם ריק, יירשם שם הרוכש)" }, ui.name)); sigBox.appendChild(cv); sigBox.appendChild(clear);
         ui.pad = makePad(cv); clear.addEventListener("click", function () { ui.pad.reset(); renumberItems(); });
         ["pointerup", "pointercancel"].forEach(function (n) { cv.addEventListener(n, renumberItems); });
         if (cv.isConnected) ui.pad.reset();
@@ -536,6 +536,8 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     if (editing.itemUi.length > 1) editing.itemUi.forEach(function (ui) { ui.setOpen(false); });   // several repairs: show the overview first
     renumberItems();
   }
+  function notAName(v) { return v.length > 60 || /[,:;0-9]/.test(v) || v.split(/\s+/).length > 5; }
+  var NAME_HELP = "כותבים רק את השם המלא של מי שחתם, בלי תיאור התיקון.";
   function itemError(i, text) {   // open the repair the message is about, so the user sees where to fix it
     var ui = editing.itemUi[i];
     ui.setOpen(true); ui.node.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -640,7 +642,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     }
     var st = STATUS[r.status] ? r.status : "open";
     block(h("div", { class: "rhead" },
-      h("img", { src: "logo.png?v=17", alt: "" }),
+      h("img", { src: "logo.png?v=18", alt: "" }),
       h("div", { class: "rtitle" }, h("div", { class: "rname", text: "מחלקת בדק סיטי פרוייקטים" }), h("div", { class: "rdoc", text: "דוח קריאת שירות" }),
         h("div", { class: "rmeta", text: "הופק בתאריך " + fmtDT(new Date().toISOString()) + (me ? " על ידי " + (me.full_name || me.email) : "") })),
       h("span", { class: "pill " + st, text: STATUS[st] })));
@@ -826,6 +828,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       if (wantsSig) {
         nm = ui.name.value.trim() || b.buyer;
         if (!nm) return itemError(i, "בתיקון " + (i + 1) + " יש חתימה אבל חסר שם החותם.");
+        if (ui.name.value.trim() && notAName(ui.name.value.trim())) { ui.name.focus(); return itemError(i, "בתיקון " + (i + 1) + ", בשדה שם החותם: " + NAME_HELP); }
         sigJobs.push({ o: o, pad: ui.pad, name: nm });
       }
       items.push(o);
@@ -834,6 +837,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       return msg("err", "כדי לסמן \"תוקן\" צריך לפחות תיקון אחד עם תאריך תיקון ופירוט של מה תוקן.");
     var newSig = !editing.signature && mainPad.isDirty(), signer = $("f_signedName").value.trim() || b.buyer;
     if (newSig && !signer) return msg("err", "יש חתימה כללית אבל חסר שם החותם.");
+    if (newSig && $("f_signedName").value.trim() && notAName($("f_signedName").value.trim())) { $("f_signedName").focus(); return msg("err", "בחתימה הכללית, בשדה שם החותם: " + NAME_HELP); }
 
     $("saveBtn").disabled = true; msg("err", "");
     b.items = items;

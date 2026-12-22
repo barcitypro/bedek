@@ -38,7 +38,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     weak_password: "הסיסמה קצרה מדי. צריך 8 תווים לפחות.", bad_email: "כתובת האימייל לא תקינה.",
     already_set_up: "המערכת כבר הוגדרה. היכנסו עם המשתמש הקיים.", not_admin: "רק מנהל יכול לבצע את הפעולה.",
     not_signed_in: "פג תוקף הכניסה. היכנסו שוב.", cannot_change_self: "אי אפשר לשנות את ההרשאה של עצמך.",
-    already_signed: "הקריאה כבר חתומה בחתימה כללית.", not_found: "הקריאה לא נמצאה. שמרו אותה ונסו שוב."
+    already_signed: "הקריאה כבר חתומה במלואה: חתימה כללית וכל התיקונים.", not_found: "הקריאה לא נמצאה. שמרו אותה ונסו שוב."
   };
   function fn(body, name) {
     return sb.auth.getSession().then(function (r) {
@@ -321,7 +321,8 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
   function renderSig() {
     var has = !!editing.signature;
     $("sigDone").hidden = !has; $("sigNew").hidden = has;
-    if (!has) { $("f_signedName").value = ""; mainPad.reset(); renderRemote(); return; }
+    renderRemote();
+    if (!has) { $("f_signedName").value = ""; mainPad.reset(); return; }
     var d = editing.signedAt ? new Date(editing.signedAt) : null;
     $("sigInfo").textContent = "נחתם על ידי " + (editing.signedName || "לא צוין") +
       (d ? " בתאריך " + d.toLocaleDateString("he-IL") + " בשעה " + d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }) : "") +
@@ -343,12 +344,18 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       $("remoteWa").href = "https://wa.me/?text=" + encodeURIComponent("שלום, מצורף קישור אישי לאישור התיקונים שבוצעו בדירה. מחלקת בדק סיטי פרוייקטים:\n" + link);
     }
   }
+  var remoteActive = false;   // the call has an open link, which creating another one would cancel
   function renderRemote() {
-    var id = editing.id;
+    var id = editing.id, left = itemsOf(editing.record).filter(function (it) { return !it.signature_path; }).length;
+    remoteActive = false; $("remoteLinkRow").hidden = true;
+    // a call with a general signature gets a link only while it has saved repairs that nobody signed yet
+    if (editing.signature && (editing.isNew || !left)) { $("remoteBox").hidden = true; return; }
     $("remoteBox").hidden = false; $("remoteRevoke").hidden = true; $("remoteCreate").disabled = editing.isNew;
     $("remoteCreate").textContent = "יצירת קישור לאישור מרחוק";
     if (editing.isNew) return remoteState("אפשר לשלוח ללקוח קישור לאישור וחתימה מהטלפון שלו. קודם שומרים את הקריאה, ואז פותחים אותה שוב ויוצרים קישור.", "");
-    remoteState("אפשר לשלוח ללקוח קישור אישי. הוא יראה רק את הקריאה הזאת, כפי שנשמרה, ויחתום מהטלפון שלו ליד כל תיקון וגם חתימה כללית. שמרו שינויים לפני יצירת הקישור. הקישור תקף ל-24 שעות מרגע היצירה.", "");
+    remoteState(editing.signature
+      ? "לקריאה כבר יש חתימה כללית, אבל " + (left === 1 ? "תיקון אחד עדיין לא נחתם" : left + " תיקונים עדיין לא נחתמו") + ". אפשר לשלוח ללקוח קישור אישי, והוא יחתום מהטלפון שלו ליד התיקונים שנשארו. שמרו שינויים לפני יצירת הקישור. הקישור תקף ל-24 שעות מרגע היצירה."
+      : "אפשר לשלוח ללקוח קישור אישי. הוא יראה רק את הקריאה הזאת, כפי שנשמרה, ויחתום מהטלפון שלו ליד כל תיקון וגם חתימה כללית. שמרו שינויים לפני יצירת הקישור. הקישור תקף ל-24 שעות מרגע היצירה.", "");
     if (me.user_id === "demo") return;
     sb.from("approval_links").select("created_at, created_by_name, expires_at").eq("repair_id", id).is("used_at", null).is("revoked_at", null)
       .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1).then(function (r) {
@@ -356,19 +363,20 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
         var l = r.data[0];
         remoteState("קישור פעיל נוצר ב-" + fmtDT(l.created_at) + (l.created_by_name ? " על ידי " + l.created_by_name : "") + ", בתוקף עד " + fmtDT(l.expires_at) +
           ". הלקוח עדיין לא חתם. הקישור עצמו לא נשמר במערכת: כדי לשלוח שוב, צרו קישור חדש (הקודם יבוטל).", "");
-        $("remoteCreate").textContent = "יצירת קישור חדש"; $("remoteRevoke").hidden = false;
+        $("remoteCreate").textContent = "יצירת קישור חדש"; $("remoteRevoke").hidden = false; remoteActive = true;
       });
   }
   $("remoteCreate").addEventListener("click", function () {
     if (!editing || editing.isNew) return;
     var id = editing.id, btn = $("remoteCreate");
+    if (remoteActive && !window.confirm("לקריאה הזאת כבר יש קישור פעיל. יצירת קישור חדש תבטל אותו, ואם הוא כבר נשלח ללקוח הוא יפסיק לעבוד.\n\nליצור קישור חדש?")) return;
     msg("err", ""); btn.disabled = true;
     var p = me.user_id === "demo" ? Promise.resolve({ token: "DEMO-ONLY-0000000000000000000000000000000000", expires_at: new Date(Date.now() + 36e5).toISOString() })
       : fn({ action: "create", repair_id: id }, "remote-approval");
     p.then(function (res) {
       if (!editing || editing.id !== id) return;
       remoteState("הקישור מוכן ובתוקף ל-24 שעות, עד " + fmtDT(res.expires_at) + ". העתיקו ושלחו אותו ללקוח עכשיו: מטעמי אבטחה הוא לא יוצג שוב אחרי סגירת החלון. יצירת קישור חדש מבטלת את הקודם.", APPROVE_URL + "#" + res.token);
-      btn.textContent = "יצירת קישור חדש"; $("remoteRevoke").hidden = false;
+      btn.textContent = "יצירת קישור חדש"; $("remoteRevoke").hidden = false; remoteActive = true;
     }, function (e) { msg("err", e.message); }).then(function () { btn.disabled = false; });
   });
   $("remoteRevoke").addEventListener("click", function () {
@@ -376,7 +384,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     var id = editing.id; msg("err", "");
     (me.user_id === "demo" ? Promise.resolve() : fn({ action: "revoke", repair_id: id }, "remote-approval")).then(function () {
       if (!editing || editing.id !== id) return;
-      $("remoteRevoke").hidden = true; $("remoteCreate").textContent = "יצירת קישור לאישור מרחוק";
+      $("remoteRevoke").hidden = true; $("remoteCreate").textContent = "יצירת קישור לאישור מרחוק"; remoteActive = false;
       remoteState("הקישור בוטל. הלקוח כבר לא יכול לחתום דרכו.", "");
     }, function (e) { msg("err", e.message); });
   });
@@ -642,7 +650,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     }
     var st = STATUS[r.status] ? r.status : "open";
     block(h("div", { class: "rhead" },
-      h("img", { src: "logo.png?v=19", alt: "" }),
+      h("img", { src: "logo.png?v=20", alt: "" }),
       h("div", { class: "rtitle" }, h("div", { class: "rname", text: "מחלקת בדק סיטי פרוייקטים" }), h("div", { class: "rdoc", text: "דוח קריאת שירות" }),
         h("div", { class: "rmeta", text: "הופק בתאריך " + fmtDT(new Date().toISOString()) + (me ? " על ידי " + (me.full_name || me.email) : "") })),
       h("span", { class: "pill " + st, text: STATUS[st] })));
@@ -1000,6 +1008,11 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       items: [
         { id: "00000000-0000-0000-0000-00000000d101", title: "נזילה מתחת לכיור במטבח", fix_desc: "הוחלף סיפון ואטם", fix_date: "2026-11-14", fixer: "אינסטלטור", signature_path: "demo/sig.png", signed_name: "ישראל ישראלי", signed_at: demoNow },
         { id: "00000000-0000-0000-0000-00000000d102", title: "סדק בטיח בחדר השינה", fix_desc: "", fix_date: null, fixer: "", signature_path: null, signed_name: "", signed_at: null }],
+      created_at: demoNow, created_by_name: "תצוגה מקדימה", updated_at: demoNow, updated_by_name: "תצוגה מקדימה" },
+      { id: "00000000-0000-0000-0000-00000000d002", opened_on: "2026-11-20", status: "open", project: "פרויקט לדוגמה", apartment: "בניין 1, דירה 3", buyer: "דנה לוי",
+      issue: "קריאה עם חתימה כללית ותיקון שנוסף אחריה", fix_date: null, fix_desc: "", fixer: "", approved: true, notes: "", not_ours_reason: "",
+      photos_before: [], photos_after: [], signature_path: "demo/sig.png", signed_name: "דנה לוי", signed_at: demoNow,
+      items: [{ id: "00000000-0000-0000-0000-00000000d201", title: "דלת ממ\"ד נתקעת", fix_desc: "", fix_date: null, fixer: "", signature_path: null, signed_name: "", signed_at: null }],
       created_at: demoNow, created_by_name: "תצוגה מקדימה", updated_at: demoNow, updated_by_name: "תצוגה מקדימה" }];
     $("whoami").textContent = "תצוגה מקדימה מקומית, ללא חיבור לנתונים";
     $("usersBtn").hidden = me.role !== "admin";

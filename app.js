@@ -348,7 +348,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     $("remoteBox").hidden = false; $("remoteRevoke").hidden = true; $("remoteCreate").disabled = editing.isNew;
     $("remoteCreate").textContent = "יצירת קישור לאישור מרחוק";
     if (editing.isNew) return remoteState("אפשר לשלוח ללקוח קישור לאישור וחתימה מהטלפון שלו. קודם שומרים את הקריאה, ואז פותחים אותה שוב ויוצרים קישור.", "");
-    remoteState("אפשר לשלוח ללקוח קישור אישי. הוא יראה רק את הקריאה הזאת, כפי שנשמרה, ויחתום מהטלפון שלו ליד כל תיקון וגם חתימה כללית. שמרו שינויים לפני יצירת הקישור. הקישור תקף לשעה אחת מרגע היצירה.", "");
+    remoteState("אפשר לשלוח ללקוח קישור אישי. הוא יראה רק את הקריאה הזאת, כפי שנשמרה, ויחתום מהטלפון שלו ליד כל תיקון וגם חתימה כללית. שמרו שינויים לפני יצירת הקישור. הקישור תקף ל-24 שעות מרגע היצירה.", "");
     if (me.user_id === "demo") return;
     sb.from("approval_links").select("created_at, created_by_name, expires_at").eq("repair_id", id).is("used_at", null).is("revoked_at", null)
       .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1).then(function (r) {
@@ -367,7 +367,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
       : fn({ action: "create", repair_id: id }, "remote-approval");
     p.then(function (res) {
       if (!editing || editing.id !== id) return;
-      remoteState("הקישור מוכן ובתוקף לשעה אחת, עד " + fmtDT(res.expires_at) + ". שלחו אותו ללקוח עכשיו: מטעמי אבטחה הוא לא יוצג שוב אחרי סגירת החלון. יצירת קישור חדש מבטלת את הקודם.", APPROVE_URL + "#" + res.token);
+      remoteState("הקישור מוכן ובתוקף ל-24 שעות, עד " + fmtDT(res.expires_at) + ". העתיקו ושלחו אותו ללקוח עכשיו: מטעמי אבטחה הוא לא יוצג שוב אחרי סגירת החלון. יצירת קישור חדש מבטלת את הקודם.", APPROVE_URL + "#" + res.token);
       btn.textContent = "יצירת קישור חדש"; $("remoteRevoke").hidden = false;
     }, function (e) { msg("err", e.message); }).then(function () { btn.disabled = false; });
   });
@@ -642,7 +642,7 @@ if (window.top !== window.self) { document.documentElement.hidden = true; throw 
     }
     var st = STATUS[r.status] ? r.status : "open";
     block(h("div", { class: "rhead" },
-      h("img", { src: "logo.png?v=18", alt: "" }),
+      h("img", { src: "logo.png?v=19", alt: "" }),
       h("div", { class: "rtitle" }, h("div", { class: "rname", text: "מחלקת בדק סיטי פרוייקטים" }), h("div", { class: "rdoc", text: "דוח קריאת שירות" }),
         h("div", { class: "rmeta", text: "הופק בתאריך " + fmtDT(new Date().toISOString()) + (me ? " על ידי " + (me.full_name || me.email) : "") })),
       h("span", { class: "pill " + st, text: STATUS[st] })));
